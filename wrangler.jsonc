@@ -75,7 +75,7 @@
 
   "triggers": {
     // "* * * * *" = to-do reminders (worker/reminders.ts CRON_REMINDERS); the others = cleanup + backups.
-    "crons": ["17 3 * * *", "17 4 * * 0", "* * * * *"]
+    "crons": ["17 3 * * *", "17 4 * * 1", "* * * * *"]
   },
 
   "observability": {

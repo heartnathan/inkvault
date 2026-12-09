@@ -5,7 +5,7 @@ import { newId, now } from "./util";
 import { extractTags, fetchNoteTags, syncNoteTags } from "./tags";
 import { buildNoteListQuery } from "./note-list";
 import { parseWikiLinks } from "./wiki";
-import { generateEmbedding, storeEmbedding, EMBEDDING_MODEL } from "./ai";
+import { generateEmbedding, storeEmbedding, embeddingAvailable, embeddingModelId } from "./ai";
 import { syncReminderIndex } from "./reminder-index";
 import { removeNoteRefs, syncNoteRefs } from "./drive/refs";
 
@@ -50,9 +50,9 @@ export async function afterContentChange(env: Env, accountId: string, noteId: st
       console.error("[notes] Queue enqueue failed:", err);
     }
   }
-  if (env.AI) {
+  if (embeddingAvailable(env)) {
     const embedding = await generateEmbedding(env, content);
-    if (embedding) await storeEmbedding(env.DB, noteId, embedding, EMBEDDING_MODEL);
+    if (embedding) await storeEmbedding(env.DB, noteId, embedding, embeddingModelId(env));
   }
 }
 

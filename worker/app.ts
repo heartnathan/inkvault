@@ -19,7 +19,7 @@ import { backupRoutes, runScheduledBackups } from "./backups";
 import { cronToSchedules } from "./backup-config";
 import { isMcpOauthPath, mcpOauthEnabled } from "./features";
 import { runCleanup } from "./cron";
-import { generateEmbedding, storeEmbedding, EMBEDDING_MODEL } from "./ai";
+import { generateEmbedding, storeEmbedding, embeddingModelId } from "./ai";
 import { todoRoutes } from "./todos";
 import { botHookRoutes, botRoutes } from "./bots";
 import { CRON_REMINDERS, runReminders } from "./reminders";
@@ -158,7 +158,7 @@ export const handler = {
       try {
         const embedding = await generateEmbedding(env, content);
         if (embedding) {
-          await storeEmbedding(env.DB, noteId, embedding, EMBEDDING_MODEL);
+          await storeEmbedding(env.DB, noteId, embedding, embeddingModelId(env));
         }
         msg.ack();
       } catch (err) {

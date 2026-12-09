@@ -3,7 +3,7 @@ import { syncNoteRefs } from "./drive/refs";
 import type { AppEnv } from "./auth";
 import { requireAuth } from "./auth";
 import { newId, now } from "./util";
-import { hybridSearch, generateEmbedding, storeEmbedding, EMBEDDING_MODEL } from "./ai";
+import { hybridSearch, generateEmbedding, storeEmbedding, embeddingAvailable, embeddingModelId, embeddingProvider } from "./ai";
 import { extractTags, syncNoteTags } from "./tags";
 import { syncWikiLinks } from "./notes";
 import { keywordSearch, escapeLike } from "./fts";
@@ -135,13 +135,68 @@ searchRoutes.post("/notes/:id/versions/:version/restore", async (c) => {
   await syncNoteRefs(c.env.DRIVE_DB, noteId, snapshot.content).catch((err) => console.error("[search] drive refs sync failed:", err));
 
   // Re-embed (best-effort, async-safe).
-  if (c.env.AI) {
+  if (embeddingAvailable(c.env)) {
     const emb = await generateEmbedding(c.env, snapshot.content);
-    if (emb) await storeEmbedding(c.env.DB, noteId, emb, EMBEDDING_MODEL);
+    if (emb) await storeEmbedding(c.env.DB, noteId, emb, embeddingModelId(c.env));
   }
 
   const updated = await c.env.DB.prepare(`SELECT * FROM notes WHERE id = ?1`).bind(noteId).first();
   return c.json({ note: updated });
+});
+
+// GET /api/search/embeddings — which embedding model is active and how many notes are indexed with it.
+searchRoutes.get("/search/embeddings", async (c) => {
+  const accountId = c.get("account").id;
+  const model = embeddingModelId(c.env);
+  const row = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS total,
+            SUM(CASE WHEN ne.model = ?2 THEN 1 ELSE 0 END) AS current
+       FROM notes n LEFT JOIN note_embeddings ne ON ne.note_id = n.id
+      WHERE n.account_id = ?1`,
+  ).bind(accountId, model).first<{ total: number; current: number | null }>();
+  return c.json({
+    provider: embeddingProvider(c.env),
+    model,
+    notes: row?.total ?? 0,
+    indexed: row?.current ?? 0,
+  });
+});
+
+// POST /api/search/reindex[?all=1] — (re)embed notes whose vector is missing or from another model
+// (e.g. after changing EMBEDDING_PROVIDER / EMBEDDING_MODEL). Uses the queue when bound; otherwise
+// embeds up to 25 notes inline per call — call again until `remaining` is 0.
+searchRoutes.post("/search/reindex", async (c) => {
+  const accountId = c.get("account").id;
+  if (!embeddingAvailable(c.env)) return c.json({ error: "embeddings_unavailable" }, 400);
+  const model = embeddingModelId(c.env);
+  // ?all=1 re-embeds everything, but only through the queue (inline calls would never finish).
+  const all = c.req.query("all") === "1" && !!c.env.EMBEDDING_QUEUE;
+  const { results } = await c.env.DB.prepare(
+    `SELECT n.id, n.content
+       FROM notes n LEFT JOIN note_embeddings ne ON ne.note_id = n.id
+      WHERE n.account_id = ?1 AND (?3 = 1 OR ne.note_id IS NULL OR ne.model IS NOT ?2)`,
+  ).bind(accountId, model, all ? 1 : 0).all<{ id: string; content: string }>();
+  const rows = results ?? [];
+
+  if (c.env.EMBEDDING_QUEUE) {
+    for (let i = 0; i < rows.length; i += 100) {
+      await c.env.EMBEDDING_QUEUE.sendBatch(
+        rows.slice(i, i + 100).map((r) => ({ body: { noteId: r.id, accountId, content: r.content } })),
+      );
+    }
+    return c.json({ model, queued: rows.length, remaining: 0 });
+  }
+
+  const batch = rows.slice(0, 25);
+  let done = 0;
+  for (const r of batch) {
+    const emb = await generateEmbedding(c.env, r.content);
+    if (emb) {
+      await storeEmbedding(c.env.DB, r.id, emb, model);
+      done++;
+    }
+  }
+  return c.json({ model, embedded: done, remaining: rows.length - done });
 });
 
 // GET /api/recents

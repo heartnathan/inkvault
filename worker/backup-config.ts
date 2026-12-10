@@ -12,8 +12,8 @@ export type Schedule = (typeof SCHEDULES)[number];
 
 /** MUST match `triggers.crons` in wrangler.jsonc (a test enforces this). */
 export const CRON_DAILY = "17 3 * * *";
-/** Sundays 04:17 UTC (a different minute from the daily run). */
-export const CRON_WEEKLY = "17 4 * * 0";
+/** Sundays 04:17 UTC (a different minute from the daily run). Cloudflare numbers weekdays 1-7, 1 = Sunday. */
+export const CRON_WEEKLY = "17 4 * * 1";
 
 export function cronToSchedules(cron: string): Schedule[] {
   if (cron === CRON_DAILY) return ["daily"];

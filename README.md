@@ -33,7 +33,7 @@ CodeMirror 6 編輯器、雙欄／分割預覽、大綱、專注與打字機模�
 
 ### 備份
 - **備份到內建雲端硬碟**：把所有筆記、資料夾、標籤打包成 gzip JSON，存到硬碟的 **`/筆記備份/`**，不需任何設定，保留最新 30 份（`DRIVE_BACKUP_KEEP`），較舊的自動刪除。
-- **預設為手動**：在「備份」視窗按 **立即備份**。也可在同一處把「自動備份」設為 **每日**（cron `17 3 * * *`，即 UTC 03:17）或 **每週**（cron `17 4 * * 1`，即每週日 UTC 04:17）；設回「關閉（僅手動）」即停止自動備份。視窗裡也有開啟備份資料夾的按鈕。
+- **預設為手動**：在「備份」視窗按 **立即備份**。也可在同一處把「自動備份」設為 **每日**（UTC 03:17）或 **每週**（每週日 UTC 03:17）；設回「關閉（僅手動）」即停止自動備份。視窗裡也有開啟備份資料夾的按鈕。
 - 原本的 **外部 WebDAV／S3 備份**保留為選用功能（需設定 `BACKUP_ENCRYPTION_KEY`）。
 
 ### 同一組帳號密碼
@@ -154,7 +154,7 @@ Inkvault 是 **Worker（含靜態資源）**，不是 Pages 專案，請用 *Wor
    - `ADMIN_PASSWORD`——必填
    - `BACKUP_ENCRYPTION_KEY`——只有外部 WebDAV/S3 備份需要
    - 一般變數 `DRIVE_MAX_FILE_MB`、`DRIVE_BACKUP_KEEP`、`ENABLE_MCP_OAUTH` 請在 `wrangler.jsonc` 的 `vars` 修改（每次部署會重新套用）
-5. **重新部署並驗證**：開 `https://inkvault.<你的子網域>.workers.dev`，檢查 `/api/health`，用 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 登入。Cron 會隨部署自動註冊；內建硬碟備份預設為手動（「備份」視窗按「立即備份」），需要時再於同一處開啟每日或每週自動備份。
+5. **重新部署並驗證**：開 `https://inkvault.<你的子網域>.workers.dev`，檢查 `/api/health`，用 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 登入。Cron 會隨部署自動註冊，且只佔用 **1 個** cron 觸發器（免費方案每個帳號上限 5 個）：預設每日 UTC 03:17 一次，提醒與每日待辦摘要在這同一時間送出；備份與清理預設關閉，要在「備份」視窗開啟自動備份或「每日自動清理」才會一併執行（每週備份在週日的這一次）。從舊版升級時，部署後舊的 3 個觸發器會被這 1 個取代。若要提醒準時到分鐘，可把 `wrangler.jsonc` 的 `"17 3 * * *"` 換成 `"* * * * *"`，仍然只佔 1 個。內建硬碟備份預設為手動（「備份」視窗按「立即備份」），需要時再於同一處開啟每日或每週自動備份。
 
 只用控制台建立資料表的替代方式：在 D1 → `inkvault-db` → *Console* 貼上 `migrations/0001_schema.sql`；在 `inkvault-drive` 貼上 `drive-migrations/0001_schema.sql`（每個資料庫只有一個 SQL 檔）。建議還是用上面的 migration 指令（會記錄套用狀態）。
 
@@ -214,25 +214,3 @@ Inkvault is a private Markdown notepad **plus** a cloud drive in one Cloudflare 
 
 ## License
 MIT — see [LICENSE](LICENSE). Based on notetion © 2026 transfermer; drive/WebDAV code ported from d1-driver by heartnathan.
-
-
-## 語意搜尋的嵌入模型 / Embedding model
-
-預設使用 Workers AI `@cf/google/embeddinggemma-300m`（Google，多語言，支援正體中文），不需任何設定。也可用 `EMBEDDING_MODEL` 換成其他 `@cf/...` 嵌入模型。
-
-自訂供應商**預設不啟用**，不綁定任何廠商：只要對方提供標準的 `POST {base}/embeddings` 介面（請求 `{ model, input }`，回應 `{ data: [{ embedding }] }`）即可。須同時設定：
-
-| 變數 | 說明 |
-|---|---|
-| `EMBEDDING_PROVIDER` | `workers-ai`（預設）或 `custom` |
-| `EMBEDDING_BASE_URL` | custom 必填，例如 `https://your-provider.example/v1`（會呼叫 `{base}/embeddings`） |
-| `EMBEDDING_MODEL` | custom 必填：供應商的模型 ID；workers-ai 選填 |
-| `EMBEDDING_API_KEY` | custom 必填（secret：`npx wrangler secret put EMBEDDING_API_KEY`） |
-| `EMBEDDING_DIMENSIONS` | custom 選填，輸出維度（模型支援時） |
-
-缺任何一項就自動回到 Workers AI。非 secret 的變數可在 Cloudflare 後台設定（Workers → inkvault → Settings → Variables），或寫進 `wrangler.jsonc` 的 `vars`。注意：`wrangler deploy` 會以 `wrangler.jsonc` 覆蓋後台的純文字變數。
-
-每個向量會記錄產生它的模型，搜尋只比對目前模型的向量。換模型後請重建索引：
-
-- `GET /api/search/embeddings`：目前的供應商、模型與已索引筆記數
-- `POST /api/search/reindex`：補齊缺少或模型不同的向量（有 Queue 時全部排入佇列；否則每次 25 篇，重複呼叫直到 `remaining` 為 0）

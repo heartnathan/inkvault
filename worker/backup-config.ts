@@ -3,22 +3,42 @@
 export type BackupType = "webdav" | "s3";
 
 /**
- * Schedules are a fixed set that map 1:1 onto the cron triggers declared in
- * wrangler.jsonc. (Free-form cron strings were stored before, but only an exact
- * string match against the firing trigger ever ran, so almost nothing did.)
+ * Schedules are a fixed set. The Worker declares ONE cron trigger (the Free plan allows only 5
+ * per account), by default once a day (CRON_DAILY): that single tick sends reminders and the
+ * to-do digest, runs housekeeping, the daily backups and, on Sundays (UTC), the weekly backups,
+ * all at the same time. Swapping it for "* * * * *" (CRON_EVERY_MINUTE) keeps one trigger but
+ * delivers reminders on the minute; the daily jobs then run on the CRON_DAILY minute.
  */
 export const SCHEDULES = ["daily", "weekly"] as const;
 export type Schedule = (typeof SCHEDULES)[number];
 
-/** MUST match `triggers.crons` in wrangler.jsonc (a test enforces this). */
+/** The default (and only) trigger in wrangler.jsonc: 03:17 UTC daily (a test enforces this). */
 export const CRON_DAILY = "17 3 * * *";
-/** Sundays 04:17 UTC (a different minute from the daily run). Cloudflare numbers weekdays 1-7, 1 = Sunday. */
-export const CRON_WEEKLY = "17 4 * * 1";
+/** Optional precise-reminder mode: still a single trigger. */
+export const CRON_EVERY_MINUTE = "* * * * *";
+const DAILY_HOUR_UTC = 3;
+const DAILY_MINUTE_UTC = 17;
 
-export function cronToSchedules(cron: string): Schedule[] {
-  if (cron === CRON_DAILY) return ["daily"];
-  if (cron === CRON_WEEKLY) return ["weekly"];
-  return [];
+export interface Jobs {
+  /** Send due reminders (and the digest). */
+  reminders: boolean;
+  /** Once-a-day tick: send the digest on this tick whatever its configured time. */
+  dailyTick: boolean;
+  cleanup: boolean;
+  schedules: Schedule[];
+}
+
+/** What one cron tick runs, from the trigger's cron string and scheduled time (ms). */
+export function jobsAt(cron: string, scheduledTime: number): Jobs {
+  const d = new Date(scheduledTime);
+  const sunday = d.getUTCDay() === 0;
+  const daily = (): Schedule[] => (sunday ? ["daily", "weekly"] : ["daily"]);
+  if (cron === CRON_EVERY_MINUTE) {
+    const isDailyMinute = d.getUTCHours() === DAILY_HOUR_UTC && d.getUTCMinutes() === DAILY_MINUTE_UTC;
+    return { reminders: true, dailyTick: false, cleanup: isDailyMinute, schedules: isDailyMinute ? daily() : [] };
+  }
+  // Any other trigger is treated as the once-a-day tick: everything at the same time.
+  return { reminders: true, dailyTick: true, cleanup: true, schedules: daily() };
 }
 
 export function parseSchedule(input: unknown): { ok: true; value: Schedule | null } | { ok: false } {

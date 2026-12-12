@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { sealJson, openJson, isSealed, SecretNotConfiguredError } from "../worker/crypto-box.ts";
-import { validateBackupConfig, safeHttpsUrl, parseSchedule, cronToSchedules, CRON_DAILY, CRON_WEEKLY } from "../worker/backup-config.ts";
+import { validateBackupConfig, safeHttpsUrl, parseSchedule, jobsAt, CRON_DAILY, CRON_EVERY_MINUTE } from "../worker/backup-config.ts";
 import { gzipText } from "../worker/gzip.ts";
 import { gunzipSync } from "node:zlib";
 
@@ -72,11 +71,14 @@ test("schedule values map onto the cron triggers declared in wrangler.jsonc", ()
   assert.deepEqual(parseSchedule("weekly"), { ok: true, value: "weekly" });
   assert.deepEqual(parseSchedule("0 3 * * *"), { ok: false });
   assert.deepEqual(parseSchedule("6h"), { ok: false }); // dropped: daily / weekly only
-  assert.deepEqual(cronToSchedules(CRON_DAILY), ["daily"]);
-  assert.deepEqual(cronToSchedules(CRON_WEEKLY), ["weekly"]);
-  assert.deepEqual(cronToSchedules("* * * * *"), []);
-  const wrangler = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
-  assert.ok(wrangler.includes(`"${CRON_DAILY}"`) && wrangler.includes(`"${CRON_WEEKLY}"`), "constants drifted from wrangler.jsonc");
+  // 2026-12-13 is a Sunday.
+  const all = { reminders: true, dailyTick: true, cleanup: true };
+  assert.deepEqual(jobsAt(CRON_DAILY, Date.UTC(2026, 11, 10, 3, 17)), { ...all, schedules: ["daily"] });
+  assert.deepEqual(jobsAt(CRON_DAILY, Date.UTC(2026, 11, 13, 3, 17)), { ...all, schedules: ["daily", "weekly"] });
+  const min = { reminders: true, dailyTick: false };
+  assert.deepEqual(jobsAt(CRON_EVERY_MINUTE, Date.UTC(2026, 11, 10, 3, 17, 42)), { ...min, cleanup: true, schedules: ["daily"] });
+  assert.deepEqual(jobsAt(CRON_EVERY_MINUTE, Date.UTC(2026, 11, 13, 3, 17)), { ...min, cleanup: true, schedules: ["daily", "weekly"] });
+  assert.deepEqual(jobsAt(CRON_EVERY_MINUTE, Date.UTC(2026, 11, 10, 3, 18)), { ...min, cleanup: false, schedules: [] });
 });
 
 test("gzip output is a valid gzip of the input", async () => {

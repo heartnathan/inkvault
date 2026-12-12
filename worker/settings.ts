@@ -15,13 +15,15 @@ const ALLOWED_KEYS = new Set([
   "todo_digest_time", // "HH:mm" daily digest to the bound chat; "" = off
   "todo_browser_notify", // "1" = browser notifications while the app is open
   "todo_inbox_note_id", // note that receives quick-added to-dos
+  // Housekeeping
+  "auto_cleanup", // "1" = daily cleanup on the cron tick (trash purge, old versions, …); off by default
 ]);
 
 /** Per-key validation; returns the value to store or null to skip it. */
 function cleanValue(key: string, value: string): string | null {
   if (key === "timezone") return value && validTimeZone(value) === value ? value : null;
   if (key === "todo_digest_time") return value === "" || /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : null;
-  if (key === "todo_browser_notify") return value === "1" || value === "0" ? value : null;
+  if (key === "todo_browser_notify" || key === "auto_cleanup") return value === "1" || value === "0" ? value : null;
   return value;
 }
 const VALUE_MAX = 4096;

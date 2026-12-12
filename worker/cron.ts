@@ -2,13 +2,27 @@ import { now } from "./util";
 import { pruneOrphanRefs } from "./drive/refs";
 
 /**
- * Daily housekeeping (cron trigger `17 3 * * *` in wrangler.jsonc):
+ * Daily housekeeping on the cron tick, only when the user turned on "auto_cleanup"
+ * (off by default; see autoCleanupEnabled):
  *  - drop expired sessions
  *  - mark backup runs stuck in 'running' for over an hour as failed
  *  - hard-delete trashed notes past their 30-day purge deadline
  *  - purge version snapshots beyond retention limit (default 50 per note)
  *  - drive: prune note references of purged notes, drop abandoned staged uploads
  */
+/** Opt-in: some account has the "auto_cleanup" setting on. */
+export async function autoCleanupEnabled(db: D1Database): Promise<boolean> {
+  const row = await db.prepare(`SELECT 1 AS on1 FROM settings WHERE key = 'auto_cleanup' AND value = '1' LIMIT 1`).first<{ on1: number }>();
+  return !!row;
+}
+
+/** Cron entry point: housekeeping only when turned on. */
+export async function runCleanupIfEnabled(env: Env): Promise<boolean> {
+  if (!(await autoCleanupEnabled(env.DB))) return false;
+  await runCleanup(env);
+  return true;
+}
+
 export async function runCleanup(env: Env): Promise<void> {
   const ts = now();
   await env.DB.batch([

@@ -16,13 +16,13 @@ import { publicFileShareRoutes } from "./drive/share";
 import { exportRoutes } from "./export";
 import { tagRoutes } from "./tag-routes";
 import { backupRoutes, runScheduledBackups } from "./backups";
-import { cronToSchedules } from "./backup-config";
+import { jobsAt } from "./backup-config";
 import { isMcpOauthPath, mcpOauthEnabled } from "./features";
-import { runCleanup } from "./cron";
-import { generateEmbedding, storeEmbedding, embeddingModelId } from "./ai";
+import { runCleanupIfEnabled } from "./cron";
+import { generateEmbedding, storeEmbedding, EMBEDDING_MODEL } from "./ai";
 import { todoRoutes } from "./todos";
 import { botHookRoutes, botRoutes } from "./bots";
-import { CRON_REMINDERS, runReminders } from "./reminders";
+import { runReminders } from "./reminders";
 
 // strict: false so "/mcp/" (trailing slash, as some MCP clients send it) reaches the same handler as "/mcp".
 const app = new Hono<AppEnv>({ strict: false });
@@ -140,16 +140,18 @@ app.onError((err, c) => {
 export const handler = {
   fetch: (request, env, ctx) => app.fetch(request, env, ctx),
   scheduled: async (event, env, ctx) => {
-    // Every-minute trigger: to-do reminders only (cheap: one settings query when nothing is due).
-    if (event.cron === CRON_REMINDERS) {
-      ctx.waitUntil(runReminders(env).then(() => undefined, (err) => console.error("[reminders] run failed", err)));
-      return;
+    // One trigger (Free plan: 5 cron triggers per account), daily by default: reminders,
+    // housekeeping and backups (each opt-in) all run on the same tick (see backup-config.ts jobsAt).
+    const jobs = jobsAt(event.cron, event.scheduledTime);
+    if (jobs.reminders) {
+      const now = jobs.dailyTick ? event.scheduledTime : Date.now();
+      ctx.waitUntil(
+        runReminders(env, now, fetch, { dailyTick: jobs.dailyTick }).then(() => undefined, (err) => console.error("[reminders] run failed", err)),
+      );
     }
-    // Housekeeping (cheap, idempotent) runs on every trigger.
-    ctx.waitUntil(runCleanup(env));
-
-    // Scheduled backups: each cron trigger maps to a fixed schedule name (see backup-config.ts).
-    ctx.waitUntil(runScheduledBackups(env, cronToSchedules(event.cron)));
+    // Housekeeping and backups only run when the user turned them on (both off by default).
+    if (jobs.cleanup) ctx.waitUntil(runCleanupIfEnabled(env).then(() => undefined, (err) => console.error("[cron] cleanup failed", err)));
+    if (jobs.schedules.length) ctx.waitUntil(runScheduledBackups(env, jobs.schedules));
   },
   // Queue consumer for background embedding generation.
   queue: async (batch, env, _ctx) => {
@@ -158,7 +160,7 @@ export const handler = {
       try {
         const embedding = await generateEmbedding(env, content);
         if (embedding) {
-          await storeEmbedding(env.DB, noteId, embedding, embeddingModelId(env));
+          await storeEmbedding(env.DB, noteId, embedding, EMBEDDING_MODEL);
         }
         msg.ack();
       } catch (err) {

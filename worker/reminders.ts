@@ -1,5 +1,6 @@
 /**
- * Reminder delivery, run by the every-minute cron trigger (CRON_REMINDERS).
+ * Reminder delivery, run by the Worker's single cron trigger: once a day by default (each tick
+ * sends what fell due in the last 24 h), or every minute if the trigger is set to "* * * * *".
  *
  * Reads the per-note reminder index rows (settings "sys:rem:*"), re-checks each due task against
  * the note itself (still there, still open, note not trashed), sends it to the bound Telegram chat
@@ -12,8 +13,6 @@ import { casSetting, putSetting, REM_PREFIX } from "./sys-settings";
 import { parseReminderRow } from "./reminder-index";
 import { listTodos } from "./todos";
 
-/** MUST match a `triggers.crons` entry in wrangler.jsonc (a test enforces this). */
-export const CRON_REMINDERS = "* * * * *";
 
 /** Give up retrying a reminder whose every channel failed after this long. */
 const GIVE_UP_MS = 30 * 60 * 1000;
@@ -101,7 +100,12 @@ export function reminderMessage(locale: BotLocale, entry: { text: string }, note
     : `⏰ 提醒:${entry.text}\n🕘 ${when} · 📄 ${noteTitle || "無標題"}`;
 }
 
-export async function runReminders(rawEnv: Env, nowMs = Date.now(), f: FetchLike = fetch): Promise<{ sent: number; digests: number }> {
+export async function runReminders(
+  rawEnv: Env,
+  nowMs = Date.now(),
+  f: FetchLike = fetch,
+  opts: { dailyTick?: boolean } = {},
+): Promise<{ sent: number; digests: number }> {
   const env = botEnv(rawEnv);
   const db = rawEnv.DB;
   const { ctx, remRows } = await loadAccountContexts(db);
@@ -150,13 +154,17 @@ export async function runReminders(rawEnv: Env, nowMs = Date.now(), f: FetchLike
     if (done.length) await markSent(db, row.accountId, row.key, row.value, done);
   }
 
-  // Daily digest at the user's chosen local time (within the first hour after it, once per day).
+  // Daily digest, once per day: on the once-a-day tick it goes out with that tick; on the
+  // every-minute trigger, at the user's chosen local time (within the first hour after it).
   for (const acct of ctx.values()) {
     if (!acct.digestTime || !hasChannel(env, acct.channels)) continue;
     const local = localParts(nowMs, acct.tz);
-    if (acct.digestLast === local.date || local.time < acct.digestTime) continue;
-    const [dh, dm] = acct.digestTime.split(":").map(Number);
-    if (local.h * 60 + local.mi - (dh * 60 + dm) > 60) continue;
+    if (acct.digestLast === local.date) continue;
+    if (!opts.dailyTick) {
+      if (local.time < acct.digestTime) continue;
+      const [dh, dm] = acct.digestTime.split(":").map(Number);
+      if (local.h * 60 + local.mi - (dh * 60 + dm) > 60) continue;
+    }
     await putSetting(db, acct.accountId, "sys:digest_last", local.date); // first: never send twice
     const { todos } = await listTodos(db, acct.accountId, { tz: acct.tz, nowMs });
     const items: BotTodo[] = todos

@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { api } from "../api";
 import { t } from "../i18n";
 import { openDrivePath } from "../drive-store";
+import { persistSettings, settings } from "../store";
 
 interface BackupConfig {
   id: string;
@@ -290,7 +291,7 @@ export function BackupManager(props: Props) {
                 <select value={schedule} onChange={(e) => setSchedule(e.currentTarget.value)}>
                   <option value="">Manual only</option>
                   <option value="daily">Daily (about 03:17 UTC)</option>
-                  <option value="weekly">Weekly (Sundays, about 04:17 UTC)</option>
+                  <option value="weekly">Weekly (Sundays, about 03:17 UTC)</option>
                 </select>
               </label>
 
@@ -328,6 +329,14 @@ export function BackupManager(props: Props) {
                           </select>
                         </label>
                       )}
+                      <label class="sync-scroll-toggle" title={t("autoCleanupHint")}>
+                        <input
+                          type="checkbox"
+                          checked={settings.value.auto_cleanup === "1"}
+                          onChange={(e) => void persistSettings({ auto_cleanup: e.currentTarget.checked ? "1" : "0" })}
+                        />
+                        {t("autoCleanup")}
+                      </label>
                       <button
                         class="btn ghost small"
                         onClick={() => {

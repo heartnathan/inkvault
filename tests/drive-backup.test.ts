@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
 import { makeEnv, login, json, app } from "./helpers/app.ts";
 import { runScheduledBackups } from "../worker/backups.ts";
-import { cronToSchedules, CRON_DAILY } from "../worker/backup-config.ts";
+import { jobsAt, CRON_DAILY } from "../worker/backup-config.ts";
 import * as store from "../worker/drive/store.ts";
 import { DRIVE_BACKUP_DIR, backupFileName, pruneDriveBackups } from "../worker/drive-backup.ts";
 
@@ -32,7 +32,7 @@ test("built-in drive backup exists by default as manual-only and 'back up now' w
 test("cron: manual by default, opt-in daily schedule backs up and keeps the newest N", async () => {
   const env = makeEnv(); // DRIVE_BACKUP_KEEP = 3
   const cookie0 = await login(env);
-  assert.deepEqual(cronToSchedules(CRON_DAILY), ["daily"]);
+  assert.deepEqual(jobsAt(CRON_DAILY, Date.UTC(2026, 0, 1, 3, 17)).schedules, ["daily"]);
   // default (manual): cron does nothing, even for accounts whose config row was never created
   await runScheduledBackups(env as any, ["daily"]);
   await runScheduledBackups(env as any, ["weekly"]);

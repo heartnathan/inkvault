@@ -24,14 +24,6 @@
     "DRIVE_MAX_FILE_MB": "50",
     // Built-in note backups into /筆記備份/ in the drive: how many snapshots to keep.
     "DRIVE_BACKUP_KEEP": "30"
-    // Semantic search embeddings. Default: Workers AI "@cf/google/embeddinggemma-300m" (multilingual, zh-TW ok).
-    // Custom provider (off by default): set EMBEDDING_PROVIDER="custom" + EMBEDDING_BASE_URL + EMBEDDING_MODEL,
-    // and the secret EMBEDDING_API_KEY (`npx wrangler secret put EMBEDDING_API_KEY`). Any service with a
-    // standard POST {base}/embeddings endpoint works. After changing provider/model: POST /api/search/reindex.
-    // "EMBEDDING_PROVIDER": "workers-ai",   // or "custom"
-    // "EMBEDDING_MODEL": "",                // workers-ai: an @cf/... model; custom: the provider's model id
-    // "EMBEDDING_BASE_URL": "",             // custom only
-    // "EMBEDDING_DIMENSIONS": "",           // custom only, optional
     // Chat bots (optional, all secrets — set with `npx wrangler secret put <NAME>`):
     //   TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET          → Telegram bot + reminders
     //   SLACK_SIGNING_SECRET (+ SLACK_BOT_TOKEN)             → Slack "/inkvault" command + reminders
@@ -82,8 +74,10 @@
   ],
 
   "triggers": {
-    // "* * * * *" = to-do reminders (worker/reminders.ts CRON_REMINDERS); the others = cleanup + backups.
-    "crons": ["17 3 * * *", "17 4 * * 1", "* * * * *"]
+    // ONE trigger only (Free plan: 5 cron triggers per account), daily at 03:17 UTC: reminders,
+    // to-do digest, housekeeping and backups (weekly ones on Sundays) all run on this tick.
+    // For on-the-minute reminders use "* * * * *" instead (still one trigger; see backup-config.ts).
+    "crons": ["17 3 * * *"]
   },
 
   "observability": {

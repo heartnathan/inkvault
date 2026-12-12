@@ -3,7 +3,7 @@
  *
  * Manual by default: every account gets a backup config of type "drive" with no schedule, so
  * backups only run when the user presses "back up now". Automatic backups are opt-in: set the
- * schedule to "daily" (03:17 UTC) or "weekly" (Sundays 04:17 UTC), both run from the single every-minute trigger. Each run writes one gzipped JSON snapshot of all notes,
+ * schedule to "daily" (03:17 UTC) or "weekly" (Sundays, same time), both from the single daily cron trigger. Each run writes one gzipped JSON snapshot of all notes,
  * folders and tags into DRIVE_DB and keeps the newest DRIVE_BACKUP_KEEP copies (default 30).
  * External WebDAV / S3 backups (worker/backups.ts) remain optional extras.
  */
